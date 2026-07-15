@@ -37,9 +37,7 @@ export const CONTESTANTS = [
   },
   {
     key: 'gemini-baseline',
-    // Set after the gemini-baseline agent is created in Algolia Agent Studio
-    // and its provider is pointed at the multi_agent gateway with model=gemini-baseline.
-    agentId: null,
+    agentId: 'd10966eb-7271-44a5-bba9-0b615f5f8038',
   },
 ];
 
