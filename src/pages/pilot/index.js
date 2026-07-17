@@ -299,9 +299,20 @@ function PilotStage() {
     const ac = new AbortController();
     abortRef.current = ac;
 
-    await Promise.all(CONTESTANTS.map(async (c) => {
+    // Stagger dispatch so 3 near-simultaneous requests don't stampede
+    // the shared Vertex DSQ pool for gemini-3.5-flash. Randomize the
+    // dispatch order per query so no contestant is chronically first.
+    const dispatchOrder = shuffled(CONTESTANTS);
+    const STAGGER_MS = 4000;
+    await Promise.all(dispatchOrder.map(async (c, idx) => {
       try {
-        const priorForKey = (loadState().conversations[c.key] || []).filter((m) => !m.pending);
+        if (idx > 0) await new Promise((r) => setTimeout(r, idx * STAGGER_MS));
+        // Filter out any prior copy of userMsg — the stagger delay lets the
+        // seeding setState commit to localStorage before this dispatch runs,
+        // so loadState() would otherwise duplicate the id and Algolia 422s.
+        const priorForKey = (loadState().conversations[c.key] || []).filter(
+          (m) => !m.pending && m.id !== userMsg.id,
+        );
         const history = [...priorForKey, userMsg];
         const messages = history.map((m) => ({
           id: m.id,
