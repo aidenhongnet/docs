@@ -289,245 +289,160 @@ html {
   border-color: #48445F;
 }
 
-/* Add this to your /src/css/custom.css file */
 
-/* Algolia DocSearch Custom Styling */
-/* Using CSS variables for better theme integration */
+/* ---------- Full-page search results at /search ---------- */
 
-[data-theme='light'] .DocSearch {
-    --docsearch-primary-color: var(--ifm-color-primary);
-    --docsearch-text-color: var(--ifm-font-color-base);
-    --docsearch-muted-color: var(--ifm-color-secondary-darkest);
-    --docsearch-container-background: rgba(94, 100, 112, 0.7);
-
-    /* Modal */
-    --docsearch-modal-background: var(--ifm-color-secondary-lighter);
-
-    /* Search box */
-    --docsearch-searchbox-background: var(--ifm-color-secondary);
-    --docsearch-searchbox-focus-background: var(--ifm-color-white);
-
-    /* Hit */
-    --docsearch-hit-color: var(--ifm-font-color-base);
-    --docsearch-hit-active-color: var(--ifm-color-white);
-    --docsearch-hit-background: var(--ifm-color-white);
-
-    /* Footer */
-    --docsearch-footer-background: var(--ifm-color-white);
+.nx-search-page {
+    padding-top: 32px;
+    padding-bottom: 64px;
+    max-width: 900px;
 }
 
-[data-theme='dark'] .DocSearch {
-    --docsearch-text-color: var(--ifm-font-color-base);
-    --docsearch-muted-color: var(--ifm-color-secondary-darkest);
-    --docsearch-container-background: rgba(47, 55, 69, 0.7);
-
-    /* Modal */
-    --docsearch-modal-background: var(--ifm-background-color);
-
-    /* Search box */
-    --docsearch-searchbox-background: var(--ifm-background-color);
-    --docsearch-searchbox-focus-background: var(--ifm-color-black);
-
-    /* Hit */
-    --docsearch-hit-color: var(--ifm-font-color-base);
-    --docsearch-hit-active-color: var(--ifm-color-white);
-    --docsearch-hit-background: var(--ifm-color-emphasis-100);
-
-    /* Footer */
-    --docsearch-footer-background: var(--ifm-background-surface-color);
-    --docsearch-key-gradient: linear-gradient(-26.5deg, var(--ifm-color-emphasis-200) 0%, var(--ifm-color-emphasis-100) 100%);
+.nx-search-page__title {
+    font-size: 24px;
+    margin-bottom: 20px;
+    line-height: 1.3;
+    word-break: break-word;
 }
 
-/* Custom enhancements for better UX */
-.DocSearch-Button {
-    /* Make the search button more prominent */
-    margin: 0 12px;
-    padding: 0 16px;
+.nx-search-page__form {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+}
+
+.nx-search-page__input {
+    flex: 1;
+    padding: 14px 16px;
+    font-size: 16px;
+    border: 2px solid var(--ifm-color-emphasis-300);
+    border-radius: 8px;
+    background: var(--ifm-background-color);
+    color: var(--ifm-font-color-base);
+    transition: border-color 0.15s;
+}
+
+.nx-search-page__input:focus {
+    outline: none;
+    border-color: var(--ifm-color-primary);
+}
+
+.nx-search-page__submit {
+    padding: 0 20px;
+    font-size: 16px;
     font-weight: 500;
+    background: var(--ifm-color-primary);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 0.15s;
 }
 
-/* Highlight product and version info in search results */
-.DocSearch-Hit[aria-selected='true'] .DocSearch-Hit-hierarchy {
+.nx-search-page__submit:hover {
+    background: var(--ifm-color-primary-dark);
+}
+
+.nx-search-page__status {
+    padding: 12px 16px;
+    background: var(--ifm-color-emphasis-100);
+    border-radius: 6px;
+    font-size: 14px;
+    margin: 16px 0;
+}
+
+.nx-search-page__status--error {
+    background: var(--ifm-color-danger-lightest, #fee);
+    color: var(--ifm-color-danger);
+}
+
+.nx-search-page__results {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+.nx-search-result {
+    padding: 16px 0;
+    border-bottom: 1px solid var(--ifm-color-emphasis-200);
+}
+
+.nx-search-result:last-child {
+    border-bottom: none;
+}
+
+.nx-search-result__title {
+    font-size: 18px;
     font-weight: 600;
+    margin: 0 0 4px;
+    line-height: 1.3;
 }
 
-/* Style the product > version breadcrumb in results */
-.DocSearch-Hit-hierarchy .DocSearch-Hit-lvl0 {
-    color: var(--docsearch-primary-color);
-    font-weight: 600;
+.nx-search-result__title a {
+    color: var(--ifm-color-primary);
+    text-decoration: none;
 }
 
-/* Add visual separation for different product sections */
-.DocSearch-Hits ul {
+.nx-search-result__title a:hover {
+    text-decoration: underline;
+}
+
+/* .nx-search-result__title / __snippet <b>/<mark> highlight colors live in
+   src/theme/SearchBar/styles.css alongside the modal's identical rules, so
+   both consumers share a single definition. */
+
+.nx-search-result__url {
+    color: var(--ifm-color-emphasis-600);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    margin-bottom: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nx-search-result__snippet {
+    color: var(--ifm-color-emphasis-800);
+    font-size: 14px;
+    line-height: 1.55;
     margin: 0;
 }
 
-/* Improve readability of search snippets */
-.DocSearch-Hit-content {
-    line-height: 1.5;
-    font-size: 0.875rem;
-}
-
-/* Highlight search terms more prominently */
-.DocSearch-Hit-content mark {
-  background-color: #FDF0CC;
-  color: var(--ifm-font-color-base);
-  font-weight: 600;
-  padding: 0 2px;
-}
-
-[data-theme='dark'] .DocSearch-Hit-content mark {
-  background-color: #624800;
-  color: var(--ifm-color-white);
-}
-
-/* Add product/version badges if needed */
-.DocSearch-Hit-content-wrapper {
-    position: relative;
-}
-
-/* Transfer the search-area visual chrome (background, bottom border, top radius)
-   from .DocSearch-Form to .DocSearch-SearchBar now that our custom controls are
-   siblings of the form rather than children of it. */
-.DocSearch-SearchBar {
-    background: var(--docsearch-searchbox-focus-background);
-    border-bottom: 1px solid var(--docsearch-subtle-color);
-    border-radius: 4px 4px 0 0;
-    align-items: center;
-}
-
-/* Fix .DocSearch-Title — the library sets line-height: 0.5em which causes
-   wrapped lines to overlap, and no word-break so long queries overflow horizontally. */
-.DocSearch-Title {
-    line-height: 1.4 !important;
-    white-space: normal !important;
-    word-break: break-word;
-    overflow-wrap: break-word;
-}
-
-/* Hide the "close the query" text label — keep only the × icon.
-   !important is needed because DocSearch styles are dynamically imported
-   after our CSS, so they would otherwise win the cascade. */
-.DocSearch-Clear {
-    font-size: 0 !important;
-}
-
-/* Strip the duplicate chrome from the form itself.
-   width: auto !important overrides DocSearch's dynamically-loaded width: 100%,
-   which would otherwise force the form to consume the entire first flex row and
-   push the × button onto its own line on mobile. */
-.DocSearch-Form {
-    flex: 1 1 auto;
-    width: auto !important;
-    background: transparent;
-    border-block-end: none !important;
-    border-radius: 0;
-}
-
-/* Hide the DocSearch-owned close button — we render our own in the portal so
-   we never mutate React-owned DOM nodes (which causes reconciliation crashes). */
-.DocSearch-Close {
-    display: none !important;
-}
-
-/* Custom controls (product filter) portaled into the search bar. */
-.search-custom-controls {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-right: 8px;
-}
-
-/* Our replacement close button rendered inside the portal. */
-.search-modal-close {
+.nx-search-pagination {
     display: flex;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
-    background: none;
-    border: none;
-    cursor: pointer;
-    color: var(--docsearch-muted-color);
-    padding: 0;
-    margin: 0 16px 0 8px;
+    gap: 16px;
+    padding: 32px 0;
+    margin-top: 16px;
 }
-.search-modal-close:hover {
-    color: var(--docsearch-text-color);
-}
-[data-theme='dark'] .search-modal-close {
+
+.nx-search-pagination button {
+    padding: 8px 18px;
+    font-size: 15px;
+    font-weight: 500;
+    background: var(--ifm-color-primary);
     color: white;
-}
-
-/* On mobile, wrap the custom controls onto their own row below the search input,
-   but keep the × button on the first row (upper-right corner). */
-@media (max-width: 768px) {
-    .DocSearch-SearchBar {
-        flex-wrap: wrap;
-    }
-
-    .DocSearch-Form {
-        order: 1;
-    }
-
-    .search-modal-close {
-        order: 2;
-        margin: 0 16px 0 8px;
-    }
-
-    .search-custom-controls {
-        order: 3;
-        flex: 0 0 100%;
-        margin-right: 0;
-        padding: 6px 16px 8px;
-        border-bottom: 1px solid var(--docsearch-subtle-color);
-    }
-
-    .DocSearch-Button-Keys {
-        display: none;
-    }
-
-    .DocSearch-Button {
-        padding: 0 12px;
-    }
-}
-
-/* Optional: Add custom icons for different content types */
-.DocSearch-Hit-icon {
-    color: var(--docsearch-muted-color);
-}
-
-/* Style the search page if you're using searchPagePath */
-.search-page {
-    min-height: 70vh;
-    padding: 2rem;
-}
-
-.search-page .DocSearch-Container {
-    position: relative;
-    background: transparent;
-}
-
-/* Add smooth transitions */
-.DocSearch-Hit {
-    transition: background-color 0.2s ease;
-}
-
-/* Custom scrollbar for search results */
-.DocSearch-Dropdown::-webkit-scrollbar {
-    width: 12px;
-}
-
-.DocSearch-Dropdown::-webkit-scrollbar-track {
-    background: var(--docsearch-modal-background);
-}
-
-.DocSearch-Dropdown::-webkit-scrollbar-thumb {
-    background: var(--docsearch-muted-color);
+    border: none;
     border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 0.15s, opacity 0.15s;
 }
 
-.DocSearch-Dropdown::-webkit-scrollbar-thumb:hover {
-    background: var(--docsearch-primary-color);
+.nx-search-pagination button:disabled {
+    background: var(--ifm-color-emphasis-300);
+    color: var(--ifm-color-emphasis-600);
+    cursor: not-allowed;
+}
+
+.nx-search-pagination button:not(:disabled):hover {
+    background: var(--ifm-color-primary-dark);
+}
+
+.nx-search-pagination__label {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ifm-color-emphasis-800);
 }
 
 /* Hide Previous/Next pagination on generated category index pages */

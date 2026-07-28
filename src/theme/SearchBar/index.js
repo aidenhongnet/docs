@@ -1,763 +1,468 @@
-import React, {useCallback, useMemo, useRef, useState, useEffect} from 'react';
+/**
+ * Netwrix docs SearchBar — Vertex AI Search backend, search-as-you-type modal.
+ * Fuzzy matching is server-side via Vertex's spellCorrectionSpec. Results are
+ * flat, ordered by relevance — no grouping or product-scoped ranking.
+ */
+
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {DocSearchButton, useDocSearchKeyboardEvents} from '@docsearch/react';
-import Head from '@docusaurus/Head';
-import Link from '@docusaurus/Link';
 import {useHistory} from '@docusaurus/router';
-import {
-    isRegexpStringMatch,
-    useSearchLinkCreator,
-} from '@docusaurus/theme-common';
-import {
-    useAlgoliaContextualFacetFilters,
-    useSearchResultUrlProcessor,
-} from '@docusaurus/theme-search-algolia/client';
-import Translate from '@docusaurus/Translate';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
-import translations from '@theme/SearchTranslations';
-import {PRODUCTS} from '../../config/products';
+import ExecutionEnvironment from '@docusaurus/ExecutionEnvironment';
+import {
+    SEARCH_PAGE_PATH,
+    searchDocs,
+    extractHit,
+    isSafeDocLink,
+    sanitizeHighlightHtml,
+} from '@site/src/lib/searchClient';
+import './styles.css';
 
-let DocSearchModal = null;
+const DEBOUNCE_MS = 220;
+const MODAL_RESULTS = 8;
+const LISTBOX_ID = 'netwrix-search-listbox';
+const hitId = (i) => `netwrix-search-hit-${i}`;
 
-function importDocSearchModalIfNeeded() {
-    if (DocSearchModal) {
-        return Promise.resolve();
-    }
-    return Promise.all([
-        import('@docsearch/react/modal'),
-        import('@docsearch/react/style'),
-        import('./styles.css'),
-    ]).then(([{DocSearchModal: Modal}]) => {
-        DocSearchModal = Modal;
-    });
+const FOCUSABLE_SEL =
+    'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function isEditableTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
-function useNavigator({externalUrlRegex, selectedProductsRef, selectedVersionsRef}) {
-    const history = useHistory();
-    const createSearchLink = useSearchLinkCreator();
-
-    // Create navigator ONCE and read filters from refs at navigation time
-    // This prevents navigator identity from changing when filters change
-    const navigator = useMemo(() => {
-        return {
-            navigate(params) {
-                // Get the current search query directly from the DOM at navigation time
-                const input =
-                    document.querySelector('.DocSearch-Input') ||
-                    document.querySelector('input[type="search"]');
-                const currentQuery = input ? input.value : '';
-
-                // Read selected filters from refs at navigation time
-                const selectedProducts = selectedProductsRef?.current || [];
-                const selectedVersions = selectedVersionsRef?.current || [];
-
-                // If we have a search query, redirect to full search results page instead
-                if (currentQuery) {
-                    const baseLink = createSearchLink(currentQuery);
-                    const urlParams = new URLSearchParams();
-                    if (selectedProducts.length > 0) {
-                        urlParams.set('products', selectedProducts.join(','));
-                    }
-                    if (selectedVersions.length > 0) {
-                        urlParams.set('versions', selectedVersions.join(','));
-                    }
-                    const searchPageUrl = urlParams.toString()
-                        ? `${baseLink}&${urlParams.toString()}`
-                        : baseLink;
-                    history.push(searchPageUrl);
-                } else if (isRegexpStringMatch(externalUrlRegex, params.itemUrl)) {
-                    window.location.href = params.itemUrl;
-                } else {
-                    history.push(params.itemUrl);
-                }
-            },
-        };
-    }, [externalUrlRegex, history, createSearchLink, selectedProductsRef, selectedVersionsRef]);
-
-    return navigator;
-}
-
-function useTransformSearchClient(selectedProductsRef, selectedVersionsRef, currentLocale) {
-    const {
-        siteMetadata: {docusaurusVersion},
-    } = useDocusaurusContext();
-    return useCallback(
-        (searchClient) => {
-            searchClient.addAlgoliaAgent('docusaurus', docusaurusVersion);
-
-            const originalSearch = searchClient.search.bind(searchClient);
-
-            // Override search to inject product and version filters at request time
-            // This keeps searchParameters prop stable, preventing query reset
-            searchClient.search = function(searchMethodParams, requestOptions) {
-                const products = selectedProductsRef.current || [];
-                const versions = selectedVersionsRef.current || [];
-                const typoTolerance = false;
-
-                // Build product filter (OR logic - any of selected products)
-                const realProducts = products.filter(p => p !== '__all__' && p !== '__none__');
-                const productFilter = realProducts.length > 0
-                    ? realProducts.map(p => `product_name:${p}`)
-                    : null;
-
-                // Build version filter (OR logic - any of selected versions)
-                const realVersions = versions.filter(v => v !== '__all__');
-                const versionFilter = realVersions.length > 0
-                    ? realVersions.map(v => `product_version:${v}`)
-                    : null;
-
-                // Language filter for internationalization
-                const languageFilter = `language:${currentLocale}`;
-
-                // v5 API structure: { requests: [...] }
-                if (searchMethodParams && Array.isArray(searchMethodParams.requests)) {
-                    const modifiedParams = {
-                        ...searchMethodParams,
-                        requests: searchMethodParams.requests.map(req => {
-                            // Get existing facetFilters from the request
-                            const existingFilters = Array.isArray(req.facetFilters)
-                                ? req.facetFilters
-                                : (req.facetFilters ? [req.facetFilters] : []);
-
-                            // Build new filters array
-                            const newFilters = [...existingFilters];
-
-                            // Add language filter if not already present
-                            const hasLanguageFilter = newFilters.some(f =>
-                                (typeof f === 'string' && f.startsWith('language:')) ||
-                                (Array.isArray(f) && f.some(ff => ff.startsWith('language:')))
-                            );
-                            if (!hasLanguageFilter) {
-                                newFilters.push(languageFilter);
-                            }
-
-                            // Add product filter if we have selected products
-                            if (productFilter) {
-                                newFilters.push(productFilter);
-                            }
-
-                            // Add version filter if we have selected versions
-                            if (versionFilter) {
-                                newFilters.push(versionFilter);
-                            }
-
-                            return {
-                                ...req,
-                                facetFilters: newFilters.length > 0 ? newFilters : undefined,
-                                typoTolerance,
-                            };
-                        })
-                    };
-                    return originalSearch(modifiedParams, requestOptions);
-                }
-
-                // Fallback for other structures - pass through unchanged
-                return originalSearch(searchMethodParams, requestOptions);
-            };
-
-            return searchClient;
-        },
-        [docusaurusVersion, currentLocale],
-    );
-}
-
-function useTransformItems(props) {
-    const processSearchResultUrl = useSearchResultUrlProcessor();
-    const [transformItems] = useState(() => {
-        return (items) =>
-            props.transformItems
-                ? props.transformItems(items)
-                : items.map((item) => ({
-                    ...item,
-                    url: processSearchResultUrl(item.url),
-                }));
-    });
-    return transformItems;
-}
-
-function useResultsFooterComponent({closeModal, selectedProductsRef, selectedVersionsRef}) {
-    // Create footer component ONCE - read filters from refs at render time
-    // This prevents resultsFooterComponent identity from changing when filters change
-    return useMemo(
-        () =>
-            ({state}) =>
-                <ResultsFooter
-                    state={state}
-                    onClose={closeModal}
-                    selectedProductsRef={selectedProductsRef}
-                    selectedVersionsRef={selectedVersionsRef}
-                />,
-        [closeModal, selectedProductsRef, selectedVersionsRef],
-    );
-}
-
-function Hit({hit, children}) {
-    return <Link to={hit.url}>{children}</Link>;
-}
-
-function ResultsFooter({state, onClose, selectedProductsRef, selectedVersionsRef}) {
-    const createSearchLink = useSearchLinkCreator();
-    const history = useHistory();
-
-    // Build URL from refs — used for the href (right-click / middle-click)
-    const buildLink = useCallback(() => {
-        const baseLink = createSearchLink(state.query);
-        const selectedProducts = selectedProductsRef?.current || [];
-        const selectedVersions = selectedVersionsRef?.current || [];
-
-        const params = new URLSearchParams();
-        if (selectedProducts.length > 0) {
-            params.set('products', selectedProducts.join(','));
-        }
-        if (selectedVersions.length > 0) {
-            params.set('versions', selectedVersions.join(','));
-        }
-
-        return params.toString()
-            ? `${baseLink}&${params.toString()}`
-            : baseLink;
-    }, [state.query, createSearchLink, selectedProductsRef, selectedVersionsRef]);
-
-    // Read refs at click time to guarantee current filter state
-    const handleClick = useCallback((e) => {
-        e.preventDefault();
-        // Snapshot filters into sessionStorage before navigation so SearchPage
-        // can fall back to them if URL params are lost for any reason
-        if (typeof window !== 'undefined') {
-            sessionStorage.setItem('docs_product_filter', JSON.stringify(selectedProductsRef?.current || []));
-            sessionStorage.setItem('docs_version_filter', JSON.stringify(selectedVersionsRef?.current || []));
-        }
-        onClose();
-        history.push(buildLink());
-    }, [onClose, history, buildLink, selectedProductsRef, selectedVersionsRef]);
-
-    return (
-        <Link to={buildLink()} onClick={handleClick}>
-            <Translate id="theme.SearchBar.seeAll">
-                {'See all results'}
-            </Translate>
-        </Link>
-    );
-}
-
-function useSearchParameters({contextualSearch, productFacetFilters = [], ...props}) {
-    function mergeFacetFilters(f1, f2) {
-        const normalize = (f) => (typeof f === 'string' ? [f] : f);
-        return [...normalize(f1), ...normalize(f2)];
-    }
-
-    const contextualSearchFacetFilters = useAlgoliaContextualFacetFilters();
-
-    const configFacetFilters = props.searchParameters?.facetFilters ?? [];
-    const combinedConfigFacetFilters =
-        productFacetFilters.length > 0
-            ? mergeFacetFilters(configFacetFilters, productFacetFilters)
-            : configFacetFilters;
-
-    let facetFilters;
-    if (contextualSearch) {
-        // Use contextual filters (includes language and doc tags)
-        facetFilters = mergeFacetFilters(contextualSearchFacetFilters, combinedConfigFacetFilters);
-    } else {
-        // When contextualSearch is disabled, still include language filter but not doc tags
-        const languageFilter = contextualSearchFacetFilters.find(f => typeof f === 'string' && f.startsWith('language:'));
-        if (languageFilter && productFacetFilters.length > 0) {
-            // IMPORTANT: Don't spread productFacetFilters - it's already an array of arrays
-            // We want: ['language:en', ['product1', 'product2']] not ['language:en', 'product1', 'product2']
-            facetFilters = [languageFilter].concat(productFacetFilters);
-        } else {
-            facetFilters = combinedConfigFacetFilters;
-        }
-    }
-
-    // Memoize the result to maintain stable object reference
-    // This prevents DocSearch from resetting query state on re-renders
-    // Using JSON.stringify for comparison - can be refined if hypothesis is confirmed
-    return useMemo(() => ({
-        ...props.searchParameters,
-        facetFilters,
-    }), [
-        contextualSearch,
-        JSON.stringify(facetFilters),
-        JSON.stringify(props.searchParameters),
-    ]);
-}
-
-// Generate product options dynamically from PRODUCTS constant
-// Values MUST match Algolia facet values exactly
-const PRODUCT_OPTIONS = [
-    {label: 'All products', value: '__all__'},
-    ...PRODUCTS.map(product => ({
-        label: product.name,
-        value: product.name,
-    }))
-].sort((a, b) => {
-    // Keep "All products" first
-    if (a.value === '__all__') return -1;
-    if (b.value === '__all__') return 1;
-    return a.label.localeCompare(b.label);
-});
-
-// Helper to get versions for selected products
-function getVersionsForProducts(selectedProducts) {
-    if (!selectedProducts || selectedProducts.length === 0 || selectedProducts.includes('__all__')) {
-        return [];
-    }
-    const versionsSet = new Set();
-    selectedProducts.forEach(productName => {
-        const product = PRODUCTS.find(p => p.name === productName);
-        if (product && product.versions) {
-            product.versions.forEach(v => versionsSet.add(v.version));
-        }
-    });
-    return Array.from(versionsSet).sort();
-}
-
-// Multi-select dropdown component with checkboxes
-function MultiSelectDropdown({label, options, selectedValues, onChange, placeholder}) {
-    const [isOpen, setIsOpen] = useState(false);
-    const dropdownRef = useRef(null);
-
-    // Close dropdown when clicking outside
+function usePlatformShortcutLabel() {
+    const [isMac, setIsMac] = useState(false);
     useEffect(() => {
-        function handleClickOutside(event) {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-                setIsOpen(false);
-            }
-        }
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
+        if (!ExecutionEnvironment.canUseDOM) return;
+        const platform =
+            navigator.userAgentData?.platform ||
+            navigator.platform ||
+            '';
+        setIsMac(/mac/i.test(platform));
     }, []);
+    return isMac ? '⌘' : 'Ctrl';
+}
 
-    const handleToggle = (value) => {
-        let newSelection;
-        if (value === '__all__') {
-            newSelection = [];
-        } else {
-            if (selectedValues.includes(value)) {
-                newSelection = selectedValues.filter(v => v !== value);
-            } else {
-                newSelection = [...selectedValues, value];
-            }
-        }
-        onChange(newSelection);
-    };
-
-    const realSelected = selectedValues.filter(v => v !== '__all__' && v !== '__none__');
-    const displayText = selectedValues.length === 0 || selectedValues.includes('__all__')
-        ? placeholder
-        : `${realSelected.length} selected`;
-
+function SearchIcon({className, size = 20}) {
     return (
-        <div className="DocSearch-MultiSelect" ref={dropdownRef} style={{position: 'relative'}}>
-            <button
-                type="button"
-                onClick={() => setIsOpen(!isOpen)}
-                className="DocSearch-MultiSelect-Button"
-                style={{
-                    height: 36,
-                    padding: '0 8px',
-                    border: '1px solid var(--docsearch-muted-color)',
-                    borderRadius: 4,
-                    background: 'var(--docsearch-modal-background)',
-                    color: 'var(--docsearch-text-color)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    minWidth: 150,
-                }}
-            >
-                <span style={{flex: 1, textAlign: 'left', fontSize: '14px'}}>{displayText}</span>
-                <span style={{fontSize: '10px'}}>▼</span>
-            </button>
-            {isOpen && (
-                <div
-                    className="DocSearch-MultiSelect-Dropdown"
-                    style={{
-                        position: 'absolute',
-                        top: '100%',
-                        left: 0,
-                        marginTop: 4,
-                        background: 'var(--docsearch-modal-background)',
-                        border: '1px solid var(--docsearch-muted-color)',
-                        borderRadius: 4,
-                        boxShadow: '0 4px 8px rgba(0,0,0,0.2)',
-                        zIndex: 1000,
-                        maxHeight: 300,
-                        overflowY: 'auto',
-                        minWidth: 200,
-                    }}
-                >
-                    {options.map((opt) => {
-                        const isSelected = opt.value === '__all__'
-                            ? selectedValues.length === 0 || selectedValues.includes('__all__')
-                            : selectedValues.includes(opt.value);
-
-                        return (
-                            <label
-                                key={opt.value}
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    padding: '8px 12px',
-                                    cursor: 'pointer',
-                                    fontSize: '14px',
-                                    background: 'transparent',
-                                }}
-                                onMouseEnter={(e) => {
-                                    if (!isSelected) {
-                                        e.currentTarget.style.background = 'var(--docsearch-hit-background)';
-                                    }
-                                }}
-                                onMouseLeave={(e) => {
-                                    if (!isSelected) {
-                                        e.currentTarget.style.background = 'transparent';
-                                    }
-                                }}
-                            >
-                                <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    onChange={() => handleToggle(opt.value)}
-                                    style={{marginRight: 8, cursor: 'pointer'}}
-                                />
-                                {opt.label}
-                            </label>
-                        );
-                    })}
-                </div>
-            )}
-        </div>
+        <svg
+            className={className}
+            width={size}
+            height={size}
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+        >
+            <circle cx="9" cy="9" r="5" />
+            <path d="M13 13l4 4" />
+        </svg>
     );
 }
 
-function DocSearch({externalUrlRegex, onModalOpen, onModalClose, selectedProductsRef, selectedVersionsRef, ...props}) {
-    const {i18n: {currentLocale}} = useDocusaurusContext();
-    // Use ref for navigator to prevent identity change when filters change
-    const navigator = useNavigator({externalUrlRegex, selectedProductsRef, selectedVersionsRef});
-    // Keep searchParameters stable - don't include product filters here
-    // Product filters are injected at request time via transformSearchClient
-    const searchParameters = useSearchParameters({...props, productFacetFilters: []});
-    const transformItems = useTransformItems(props);
-    const transformSearchClient = useTransformSearchClient(selectedProductsRef, selectedVersionsRef, currentLocale);
-    const searchContainer = useRef(null);
-    const searchButtonRef = useRef(null);
-    const [isOpen, setIsOpen] = useState(false);
-    const [initialQuery, setInitialQuery] = useState(undefined);
+function CloseIcon() {
+    return (
+        <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
+            <path
+                fill="currentColor"
+                d="M10 8.586L2.929 1.515 1.515 2.929 8.586 10l-7.071 7.071 1.414 1.414L10 11.414l7.071 7.071 1.414-1.414L11.414 10l7.071-7.071-1.414-1.414L10 8.586z"
+            />
+        </svg>
+    );
+}
 
-    const prepareSearchContainer = useCallback(() => {
-        if (!searchContainer.current) {
-            const divElement = document.createElement('div');
-            searchContainer.current = divElement;
-            document.body.insertBefore(divElement, document.body.firstChild);
+function TriggerButton({isOpen, onClick, buttonRef}) {
+    const modKey = usePlatformShortcutLabel();
+    return (
+        <button
+            ref={buttonRef}
+            type="button"
+            className="netwrix-search-trigger"
+            aria-label="Search"
+            aria-haspopup="dialog"
+            aria-expanded={isOpen}
+            onClick={onClick}
+        >
+            <SearchIcon className="netwrix-search-trigger__icon" size={16} />
+            <span className="netwrix-search-trigger__label">Search</span>
+            <span className="netwrix-search-trigger__keys" aria-hidden="true">
+                <kbd>{modKey}</kbd>
+                <kbd>K</kbd>
+            </span>
+        </button>
+    );
+}
+
+function ResultRow({hit, active, index, onHover, onNavigate}) {
+    const ref = useRef(null);
+    useEffect(() => {
+        if (active && ref.current) {
+            ref.current.scrollIntoView({block: 'nearest'});
         }
-    }, []);
+    }, [active]);
 
-    const closeModal = useCallback(() => {
-        setIsOpen(false);
-        searchButtonRef.current?.focus();
-        setInitialQuery(undefined);
-        onModalClose?.();
-    }, [onModalClose]);
+    const safe = isSafeDocLink(hit.link);
 
-    const openModal = useCallback(() => {
-        prepareSearchContainer();
-        importDocSearchModalIfNeeded().then(() => {
-            setIsOpen(true);
-            // Let React render the modal, then caller can locate DOM nodes
-            setTimeout(() => onModalOpen?.(closeModal), 0);
-        });
-    }, [prepareSearchContainer, onModalOpen, closeModal]);
-
-    const handleInput = useCallback(
-        (event) => {
-            if (event.key === 'f' && (event.metaKey || event.ctrlKey)) {
+    const onClick = useCallback(
+        (e) => {
+            if (!safe) {
+                // Never navigate to unsafe links, even on modifier / middle-click.
+                e.preventDefault();
                 return;
             }
-            event.preventDefault();
-            setInitialQuery(event.key);
-            openModal();
+            // Let the browser handle modified clicks (open in new tab, etc.)
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            onNavigate(hit.link);
         },
-        [openModal],
+        [safe, hit.link, onNavigate],
     );
 
-    const resultsFooterComponent = useResultsFooterComponent({
-        closeModal,
-        selectedProductsRef,
-        selectedVersionsRef,
-    });
+    return (
+        <li
+            id={hitId(index)}
+            role="option"
+            aria-selected={active}
+            className={`netwrix-search-hit${active ? ' netwrix-search-hit--active' : ''}`}
+            onMouseEnter={onHover}
+        >
+            <a
+                ref={ref}
+                // Only expose the raw link as an href when it's safe to navigate
+                // to; otherwise "#" so middle-click, ctrl-click, drag, right-click
+                // "copy link", etc. can't smuggle the URL past the click guard.
+                href={safe ? hit.link : '#'}
+                rel={safe ? 'noopener' : undefined}
+                className="netwrix-search-hit__link"
+                onClick={onClick}
+                tabIndex={-1}
+            >
+                <div
+                    className="netwrix-search-hit__title"
+                    dangerouslySetInnerHTML={{__html: sanitizeHighlightHtml(hit.title)}}
+                />
+                <div className="netwrix-search-hit__url">{hit.link}</div>
+                {hit.snippetHtml && (
+                    <div
+                        className="netwrix-search-hit__snippet"
+                        dangerouslySetInnerHTML={{__html: sanitizeHighlightHtml(hit.snippetHtml)}}
+                    />
+                )}
+            </a>
+        </li>
+    );
+}
 
-    useDocSearchKeyboardEvents({
-        isOpen,
-        onOpen: openModal,
-        onClose: closeModal,
-        onInput: handleInput,
-        searchButtonRef,
-    });
+function SearchModal({apiUrl, apiKey, onClose}) {
+    const history = useHistory();
+    const [query, setQuery] = useState('');
+    const [results, setResults] = useState([]);
+    const [status, setStatus] = useState('idle'); // idle | loading | ok | error
+    const [errorMsg, setErrorMsg] = useState('');
+    const [activeIndex, setActiveIndex] = useState(-1);
+
+    const inputRef = useRef(null);
+    const containerRef = useRef(null);
+    const abortRef = useRef(null);
+
+    useEffect(() => {
+        inputRef.current?.focus();
+    }, []);
+
+    // Lock body scroll while open, compensating for the scrollbar so page
+    // content doesn't shift horizontally.
+    useEffect(() => {
+        const scrollbarW = window.innerWidth - document.documentElement.clientWidth;
+        const prevOverflow = document.body.style.overflow;
+        const prevPadRight = document.body.style.paddingRight;
+        document.body.style.overflow = 'hidden';
+        if (scrollbarW > 0) document.body.style.paddingRight = `${scrollbarW}px`;
+        return () => {
+            document.body.style.overflow = prevOverflow;
+            document.body.style.paddingRight = prevPadRight;
+        };
+    }, []);
+
+    // Debounced fetch with abort on new keystroke / unmount.
+    useEffect(() => {
+        if (abortRef.current) abortRef.current.abort();
+        const trimmed = query.trim();
+        setErrorMsg('');
+        if (!trimmed) {
+            setResults([]);
+            setStatus('idle');
+            setActiveIndex(-1);
+            return undefined;
+        }
+        setStatus('loading');
+        const controller = new AbortController();
+        abortRef.current = controller;
+        const timer = setTimeout(async () => {
+            try {
+                const {results: hits} = await searchDocs({
+                    apiUrl,
+                    apiKey,
+                    query: trimmed,
+                    pageSize: MODAL_RESULTS,
+                    signal: controller.signal,
+                });
+                setResults(hits.map(extractHit));
+                setStatus('ok');
+                setActiveIndex(-1);
+            } catch (e) {
+                if (e.name === 'AbortError') return;
+                setStatus('error');
+                setErrorMsg(String(e.message || e));
+            }
+        }, DEBOUNCE_MS);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [query, apiUrl, apiKey]);
+
+    const openResult = useCallback(
+        (link) => {
+            if (!isSafeDocLink(link)) return; // block javascript:, cross-domain, etc.
+            onClose();
+            const path = link.startsWith('/')
+                ? link
+                : link.replace(/^https?:\/\/[^/]+/i, '') || '/';
+            if (
+                /^https?:\/\//i.test(link) &&
+                !link.startsWith(window.location.origin)
+            ) {
+                window.location.href = link;
+            } else {
+                history.push(path);
+            }
+        },
+        [history, onClose],
+    );
+
+    const seeAllResults = useCallback(() => {
+        const trimmed = query.trim();
+        if (!trimmed) return;
+        onClose();
+        history.push(`${SEARCH_PAGE_PATH}?q=${encodeURIComponent(trimmed)}`);
+    }, [history, onClose, query]);
+
+    // Global keydown while the modal is open. Handles Escape / arrows / Enter /
+    // Tab. Arrow + Enter navigation is scoped to the search input so that
+    // pressing them on Close or "See all" activates those buttons instead.
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) return undefined;
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose();
+                return;
+            }
+            const inputFocused = document.activeElement === inputRef.current;
+            if (e.key === 'Enter' && inputFocused) {
+                e.preventDefault();
+                if (activeIndex >= 0 && results[activeIndex]) {
+                    openResult(results[activeIndex].link);
+                } else if (query.trim()) {
+                    seeAllResults();
+                }
+                return;
+            }
+            if (e.key === 'ArrowDown' && inputFocused && results.length) {
+                e.preventDefault();
+                setActiveIndex((i) => (i + 1) % results.length);
+                return;
+            }
+            if (e.key === 'ArrowUp' && inputFocused && results.length) {
+                e.preventDefault();
+                setActiveIndex((i) => (i - 1 + results.length) % results.length);
+                return;
+            }
+            if (e.key === 'Tab') {
+                const focusables = Array.from(container.querySelectorAll(FOCUSABLE_SEL))
+                    .filter((el) => !el.hasAttribute('disabled') && el.tabIndex !== -1);
+                if (!focusables.length) return;
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                // If focus escaped the modal container entirely, pull it back
+                // rather than let Tab wander off into the page underneath.
+                if (!container.contains(document.activeElement)) {
+                    e.preventDefault();
+                    first.focus();
+                    return;
+                }
+                if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [activeIndex, results, query, onClose, openResult, seeAllResults]);
+
+    const liveMessage =
+        status === 'loading' ? 'Searching' :
+        status === 'error' ? `Search error: ${errorMsg}` :
+        status === 'ok' && results.length === 0 && query.trim() ? `No results for ${query.trim()}` :
+        status === 'ok' && results.length > 0 ? `${results.length} results` :
+        '';
 
     return (
-        <>
-            <Head>
-                <link
-                    rel="preconnect"
-                    href={`https://${props.appId}-dsn.algolia.net`}
-                    crossOrigin="anonymous"
-                />
-            </Head>
-
-            <DocSearchButton
-                onTouchStart={importDocSearchModalIfNeeded}
-                onFocus={importDocSearchModalIfNeeded}
-                onMouseOver={importDocSearchModalIfNeeded}
-                onClick={openModal}
-                ref={searchButtonRef}
-                translations={props.translations?.button ?? translations.button}
-            />
-
-            {isOpen &&
-                DocSearchModal &&
-                searchContainer.current &&
-                createPortal(
-                    <DocSearchModal
-                        onClose={closeModal}
-                        initialScrollY={window.scrollY}
-                        initialQuery={initialQuery}
-                        navigator={navigator}
-                        transformItems={transformItems}
-                        hitComponent={Hit}
-                        transformSearchClient={transformSearchClient}
-                        {...(props.searchPagePath && {resultsFooterComponent})}
-                        placeholder={translations.placeholder}
-                        {...props}
-                        translations={props.translations?.modal ?? translations.modal}
-                        searchParameters={searchParameters}
-                    />,
-                    searchContainer.current,
+        <div className="netwrix-search-modal" role="dialog" aria-modal="true" aria-label="Search the Netwrix docs">
+            <div className="netwrix-search-modal__backdrop" aria-hidden="true" onClick={onClose} />
+            <div className="netwrix-search-modal__container" ref={containerRef}>
+                <div className="netwrix-search-modal__header">
+                    <SearchIcon className="netwrix-search-modal__icon" size={20} />
+                    <input
+                        ref={inputRef}
+                        type="search"
+                        role="combobox"
+                        // aria-controls references the listbox only when it exists,
+                        // to avoid dangling id references in the AT tree.
+                        aria-controls={results.length > 0 ? LISTBOX_ID : undefined}
+                        aria-expanded={results.length > 0}
+                        aria-autocomplete="list"
+                        aria-activedescendant={activeIndex >= 0 ? hitId(activeIndex) : undefined}
+                        className="netwrix-search-modal__input"
+                        placeholder="Search the Netwrix docs..."
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        aria-label="Search"
+                    />
+                    <button
+                        type="button"
+                        className="netwrix-search-modal__close"
+                        onClick={onClose}
+                        aria-label="Close search"
+                    >
+                        <CloseIcon />
+                    </button>
+                </div>
+                <div className="netwrix-search-modal__body">
+                    {status === 'idle' && !query && (
+                        <div className="netwrix-search-modal__empty">Type to search — results order themselves by relevance.</div>
+                    )}
+                    {status === 'loading' && (
+                        <div className="netwrix-search-modal__empty">Searching…</div>
+                    )}
+                    {status === 'error' && (
+                        <div className="netwrix-search-modal__empty netwrix-search-modal__empty--error">
+                            Search error: {errorMsg}
+                        </div>
+                    )}
+                    {status === 'ok' && results.length === 0 && query && (
+                        <div className="netwrix-search-modal__empty">No results for “{query}”.</div>
+                    )}
+                    {results.length > 0 && (
+                        <ol
+                            id={LISTBOX_ID}
+                            role="listbox"
+                            aria-label="Search results"
+                            className="netwrix-search-modal__results"
+                        >
+                            {results.map((r, i) => (
+                                <ResultRow
+                                    key={r.id}
+                                    hit={r}
+                                    active={i === activeIndex}
+                                    index={i}
+                                    onHover={() => setActiveIndex(i)}
+                                    onNavigate={openResult}
+                                />
+                            ))}
+                        </ol>
+                    )}
+                </div>
+                {query.trim() && (
+                    <button
+                        type="button"
+                        className="netwrix-search-modal__footer"
+                        onClick={seeAllResults}
+                    >
+                        See all results for “{query.trim()}”
+                    </button>
                 )}
-        </>
+                <span
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="netwrix-search-modal__sr-live"
+                >
+                    {liveMessage}
+                </span>
+            </div>
+        </div>
     );
 }
 
 export default function SearchBar() {
     const {siteConfig} = useDocusaurusContext();
+    const {searchApiUrl, searchApiKey} = siteConfig.customFields || {};
+    const [isOpen, setIsOpen] = useState(false);
+    const triggerRef = useRef(null);
 
-    // Store the current search query to preserve it across filter changes
-    const searchQueryRef = useRef('');
+    const open = useCallback(() => setIsOpen(true), []);
+    const close = useCallback(() => {
+        setIsOpen(false);
+        // Restore focus to the trigger after React unmounts the modal.
+        // Falls back gracefully if the trigger has been unmounted (e.g., route change).
+        if (!ExecutionEnvironment.canUseDOM) return;
+        requestAnimationFrame(() => {
+            const t = triggerRef.current;
+            if (t && t.isConnected) t.focus();
+        });
+    }, []);
 
-    // Multi-select state — always starts empty; reset on every modal open
-    const [selectedProducts, setSelectedProducts] = useState([]);
-    const [selectedVersions, setSelectedVersions] = useState([]);
-
-    // Ref to access selectedProducts without causing re-renders
-    // This is used by transformSearchClient to inject filters at request time
-    const selectedProductsRef = useRef(selectedProducts);
+    // Global open shortcuts. Only bound when the modal is closed.
     useEffect(() => {
-        selectedProductsRef.current = selectedProducts;
-    }, [selectedProducts]);
-
-    const selectedVersionsRef = useRef(selectedVersions);
-    useEffect(() => {
-        selectedVersionsRef.current = selectedVersions;
-    }, [selectedVersions]);
-
-
-
-    // Keep track of the search input value
-    useEffect(() => {
-        const interval = setInterval(() => {
-            const input =
-                document.querySelector('.DocSearch-Input') ||
-                document.querySelector('input[type="search"]');
-            if (input) {
-                searchQueryRef.current = input.value;
+        if (!ExecutionEnvironment.canUseDOM || isOpen) return undefined;
+        const onKeyDown = (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                open();
+            } else if (e.key === '/' && !isEditableTarget(e.target)) {
+                e.preventDefault();
+                open();
             }
-        }, 100);
-
-        return () => clearInterval(interval);
-    }, []);
-
-    // Helper to refresh search results with current filters.
-    // DocSearch uses React-controlled inputs, so plain native input events don't trigger
-    // its onChange handler. We use React's native HTMLInputElement value setter to bypass
-    // React's change-tracking wrapper, then dispatch an input event so React processes it.
-    const refreshSearch = useCallback(() => {
-        const input =
-            document.querySelector('.DocSearch-Input') ||
-            document.querySelector('input[type="search"]');
-
-        if (!input || !input.value) return;
-
-        const query = input.value;
-        searchQueryRef.current = query;
-
-        // Grab the native setter before React wraps it
-        const nativeSetter = Object.getOwnPropertyDescriptor(
-            window.HTMLInputElement.prototype,
-            'value',
-        ).set;
-
-        // Simulate typing a trailing space and removing it.
-        // This causes DocSearch/Autocomplete to run a new search with the updated filters.
-        // Both events fire in the same JS task so DocSearch batches them — only the final
-        // value (query) triggers a visible search, preventing an intermediate result flash.
-        setTimeout(() => {
-            nativeSetter.call(input, query + ' ');
-            input.dispatchEvent(new Event('input', {bubbles: true}));
-
-            nativeSetter.call(input, query);
-            input.dispatchEvent(new Event('input', {bubbles: true}));
-        }, 50);
-    }, []);
-
-    const onChangeProducts = useCallback((newProducts) => {
-        selectedProductsRef.current = newProducts;
-        setSelectedProducts(newProducts);
-        if (typeof window !== 'undefined') {
-            sessionStorage.setItem('docs_product_filter', JSON.stringify(newProducts));
-        }
-        // Clear versions that don't exist for the new product selection
-        const validVersions = new Set(getVersionsForProducts(newProducts));
-        const cleaned = selectedVersionsRef.current.filter(v => validVersions.has(v));
-        if (cleaned.length !== selectedVersionsRef.current.length) {
-            selectedVersionsRef.current = cleaned;
-            setSelectedVersions(cleaned);
-            if (typeof window !== 'undefined') {
-                sessionStorage.setItem('docs_version_filter', JSON.stringify(cleaned));
-            }
-        }
-        refreshSearch();
-    }, [refreshSearch]);
-
-    const onChangeVersions = useCallback((newVersions) => {
-        selectedVersionsRef.current = newVersions;
-        setSelectedVersions(newVersions);
-        if (typeof window !== 'undefined') {
-            sessionStorage.setItem('docs_version_filter', JSON.stringify(newVersions));
-        }
-        refreshSearch();
-    }, [refreshSearch]);
-
-    const availableVersions = useMemo(() => {
-        const versions = getVersionsForProducts(selectedProducts);
-        return [
-            {label: 'All versions', value: '__all__'},
-            ...versions.map(v => ({label: v, value: v})),
-        ];
-    }, [selectedProducts]);
-
-    // This is where we will portal the filters into the modal DOM.
-    const [modalHeaderEl, setModalHeaderEl] = useState(null);
-    // Holds the closeModal function passed up from the inner DocSearch component.
-    const closeModalRef = useRef(null);
-
-    const onModalOpen = useCallback((closeModal) => {
-        // Reset filters to defaults each time the modal opens so stale
-        // state from a previous search or the full results page is cleared.
-        setSelectedProducts([]);
-        setSelectedVersions([]);
-        selectedProductsRef.current = [];
-        selectedVersionsRef.current = [];
-
-        // Target .DocSearch-SearchBar so our controls are a sibling of .DocSearch-Form.
-        // This lets us move them below the search row on mobile via flex-wrap.
-        const el =
-            document.querySelector('.DocSearch-SearchBar') ||
-            document.querySelector('.DocSearch-Modal');
-
-        closeModalRef.current = closeModal ?? null;
-        setModalHeaderEl(el || null);
-    }, []);
-
-    // Navigate to full search results page with current filters
-    const history = useHistory();
-    const createSearchLink = useSearchLinkCreator();
-    const navigateToSearchPage = useCallback(() => {
-        const query = searchQueryRef.current;
-        if (!query) return;
-        const baseLink = createSearchLink(query);
-        const params = new URLSearchParams();
-        const products = selectedProductsRef.current || [];
-        const versions = selectedVersionsRef.current || [];
-        if (products.length > 0) params.set('products', products.join(','));
-        if (versions.length > 0) params.set('versions', versions.join(','));
-        if (typeof window !== 'undefined') {
-            sessionStorage.setItem('docs_product_filter', JSON.stringify(products));
-            sessionStorage.setItem('docs_version_filter', JSON.stringify(versions));
-        }
-        closeModalRef.current?.();
-        history.push(params.toString() ? `${baseLink}&${params.toString()}` : baseLink);
-    }, [createSearchLink, history]);
-
-    // Enter key anywhere in the modal (except the search input) → go to full results
-    useEffect(() => {
-        if (!modalHeaderEl) return;
-        const handler = (e) => {
-            if (e.key !== 'Enter') return;
-            // Let DocSearch handle Enter when focus is on its own input
-            const active = document.activeElement;
-            if (active && (active.classList.contains('DocSearch-Input') || (active.tagName === 'INPUT' && active.type === 'search'))) return;
-            e.preventDefault();
-            navigateToSearchPage();
         };
-        document.addEventListener('keydown', handler);
-        return () => document.removeEventListener('keydown', handler);
-    }, [modalHeaderEl, navigateToSearchPage]);
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, open]);
 
-    const onModalClose = useCallback(() => {
-        setModalHeaderEl(null);
-    }, []);
-
-    // Keep contextualSearch stable to prevent query reset
-    // Product filters are handled via transformSearchClient instead
-    const contextualSearch = false;
+    // Misconfiguration is a build-time concern — surface it as a console error
+    // once, and don't render the trigger. Users shouldn't see a broken UI;
+    // developers should see the reason.
+    if (!searchApiUrl || !searchApiKey) {
+        if (ExecutionEnvironment.canUseDOM) {
+            // eslint-disable-next-line no-console
+            console.error(
+                '[SearchBar] NETWRIX_SEARCH_API_URL / NETWRIX_SEARCH_API_KEY not set — search disabled.',
+            );
+        }
+        return null;
+    }
 
     return (
         <>
-            <DocSearch
-                {...siteConfig.themeConfig.algolia}
-                contextualSearch={contextualSearch}
-                selectedProductsRef={selectedProductsRef}
-                selectedVersionsRef={selectedVersionsRef}
-                onModalOpen={onModalOpen}
-                onModalClose={onModalClose}
-            />
-
-            {modalHeaderEl &&
+            <TriggerButton isOpen={isOpen} onClick={open} buttonRef={triggerRef} />
+            {isOpen && ExecutionEnvironment.canUseDOM &&
                 createPortal(
-                    <>
-                        {/* Custom controls: product + version filters */}
-                        <div className="search-custom-controls">
-                            <MultiSelectDropdown
-                                label="Products"
-                                options={PRODUCT_OPTIONS}
-                                selectedValues={selectedProducts}
-                                onChange={onChangeProducts}
-                                placeholder="All products"
-                            />
-                            <MultiSelectDropdown
-                                label="Versions"
-                                options={availableVersions}
-                                selectedValues={selectedVersions}
-                                onChange={onChangeVersions}
-                                placeholder="All versions"
-                            />
-                        </div>
-                        {/* Our own close button — replaces the DocSearch-Close button
-                            (which is hidden via CSS) so we avoid mutating React-owned
-                            DOM nodes, which causes reconciliation errors. */}
-                        <button
-                            type="button"
-                            className="search-modal-close"
-                            aria-label="Close"
-                            onClick={() => closeModalRef.current?.()}
-                        >
-                            <svg width="10" height="10" viewBox="0 0 20 20" aria-hidden="true">
-                                <path fill="currentColor" d="M10 8.586L2.929 1.515 1.515 2.929 8.586 10l-7.071 7.071 1.414 1.414L10 11.414l7.071 7.071 1.414-1.414L11.414 10l7.071-7.071-1.414-1.414L10 8.586z"/>
-                            </svg>
-                        </button>
-                    </>,
-                    modalHeaderEl,
+                    <SearchModal apiUrl={searchApiUrl} apiKey={searchApiKey} onClose={close} />,
+                    document.body,
                 )}
         </>
     );
