@@ -4,6 +4,7 @@
 // There are various equivalent ways to declare your Docusaurus config.
 // See: https://docusaurus.io/docs/api/docusaurus-config
 
+import 'dotenv/config';
 import { readFileSync, existsSync } from 'fs';
 import { resolve } from 'path';
 import { themes as prismThemes } from 'prism-react-renderer';
@@ -38,6 +39,13 @@ const config = {
   title: 'Netwrix Product Documentation',
   tagline: 'Documentation for Netwrix Products',
   favicon: 'branding/favicon.ico',
+
+  // Search proxy config — read from .env at build time, exposed to the client via
+  // useDocusaurusContext(). Keys never live in source; see .env.example.
+  customFields: {
+    searchApiUrl: process.env.NETWRIX_SEARCH_API_URL,
+    searchApiKey: process.env.NETWRIX_SEARCH_API_KEY,
+  },
 
   // Set the production url of your site here
   // Use environment variable for dynamic URL configuration
@@ -96,7 +104,6 @@ const config = {
     defaultLocale: 'en',
     locales: ['en'],
   },
-  clientModules: ['./src/clientModules/scrollBehavior.js'],
   presets: [
     [
       'classic',
@@ -181,21 +188,43 @@ const config = {
     [
       'docusaurus-plugin-openapi-docs',
       {
-        id: 'openapi-changetracker',
-        docsPluginId: 'changetracker',
+        id: 'openapi',
+        docsPluginId: 'changetracker8_1',
         config: {
           'changetracker-hub': {
+            specPath: 'static/openapi/changetracker-hub-8.1.yaml',
+            outputDir: 'docs/changetracker/8.1/api/reference',
+            sidebarOptions: {
+              groupPathsBy: 'tag',
+              categoryLinkSource: 'tag',
+              sidebarCollapsed: true,
+            },
+            downloadUrl: '/openapi/changetracker-hub-8.1.yaml',
+            version: '8.1',
+            label: 'ChangeTracker Hub 8.1 API',
+            baseUrl: '/docs/changetracker/8_1/api/reference/',
+          },
+        },
+      },
+    ],
+    [
+      'docusaurus-plugin-openapi-docs',
+      {
+        id: 'openapi-8-2',
+        docsPluginId: 'changetracker8_2',
+        config: {
+          'changetracker-hub-8-2': {
             specPath: 'static/openapi/changetracker-hub-8.2.yaml',
-            outputDir: 'docs/changetracker/api/reference',
+            outputDir: 'docs/changetracker/8.2/api/reference',
             sidebarOptions: {
               groupPathsBy: 'tag',
               categoryLinkSource: 'tag',
               sidebarCollapsed: true,
             },
             downloadUrl: '/openapi/changetracker-hub-8.2.yaml',
-            version: 'current',
-            label: 'Change Tracker Hub API',
-            baseUrl: '/docs/changetracker/api/reference/',
+            version: '8.2',
+            label: 'ChangeTracker Hub 8.2 API',
+            baseUrl: '/docs/changetracker/8_2/api/reference/',
           },
         },
       },
@@ -224,70 +253,6 @@ const config = {
           autoCollapseCategories: true,
         },
       },
-      algolia: {
-        // Your Algolia credentials
-        appId: 'KPMSCF6G6J',
-        apiKey: '1b20f30f13a874cd46f9d5c30b01d99c', // Use the search-only API key, not the admin key
-        indexName: 'Production Docs',
-
-        // Enable contextual search (already great that you have product/version meta tags!)
-        contextualSearch: true,
-
-        // Search parameters for better results
-        searchParameters: {
-          // Facet filters can be combined with contextual search
-          // These will be merged with the automatic facets from contextual search
-          facetFilters: [
-            // Add any default filters here if needed
-            // e.g., 'type:content' to exclude headers-only results
-          ],
-
-          // Attributes to snippet in search results
-          attributesToSnippet: ['content:20'],
-
-          // Highlight search terms in results
-          highlightPreTag: '<mark>',
-          highlightPostTag: '</mark>',
-
-          // Number of results per page
-          hitsPerPage: 20,
-
-          // Add these for better relevance
-          distinct: true,
-          clickAnalytics: true,
-          analytics: true,
-        },
-
-        // Enable search insights for better analytics
-        insights: true,
-
-        // Path for the search page (enables full-page search experience)
-        searchPagePath: 'search',
-
-        // Placeholder text for the search box
-        placeholder: 'Search the Netwrix docs...',
-
-        // Transform items before displaying (optional)
-        transformItems: (items) => {
-          return items.map((item) => {
-            // Add product badges or modify display as needed
-            return {
-              ...item,
-              // Example: Add custom badges based on product
-              _highlightResult: {
-                ...item._highlightResult,
-                // Customize highlighted results if needed
-              },
-            };
-          });
-        },
-
-        // Replace paths if you're using different deployments
-        // replaceSearchResultPathname: {
-        //   from: '/docs/',
-        //   to: '/',
-        // },
-      },
       navbar: {
         logo: {
           alt: 'Netwrix Logo',
@@ -313,6 +278,8 @@ const config = {
             label: 'GitHub',
             position: 'right',
           },
+          // Search — rendered by the swizzled @theme/SearchBar in src/theme/SearchBar.
+          { type: 'search', position: 'right' },
         ],
       },
       prism: {
@@ -321,17 +288,6 @@ const config = {
         additionalLanguages: ['powershell', 'bash'],
       },
     }),
-  // Add preconnect for better search performance
-  headTags: [
-    {
-      tagName: 'link',
-      attributes: {
-        rel: 'preconnect',
-        href: 'https://KPMSCF6G6J-dsn.algolia.net',
-        crossorigin: 'anonymous',
-      },
-    },
-  ],
   stylesheets: ['https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap'],
 };
 
