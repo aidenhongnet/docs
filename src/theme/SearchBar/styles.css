@@ -1,76 +1,361 @@
-:root {
-  --docsearch-primary-color: var(--ifm-color-primary);
-  --docsearch-text-color: var(--ifm-font-color-base);
-  --docsearch-muted-color: rgba(150, 159, 175, 0.5);
-  --docsearch-modal-background: #f5f7fa;
-  --docsearch-hit-background: rgba(150, 159, 175, 0.1);
-  --docsearch-hit-active-color: rgba(150, 159, 175, 0.2);
+/**
+ * Netwrix docs SearchBar styles.
+ * Values reference Infima variables directly so the modal adapts to
+ * Docusaurus's light/dark theme automatically.
+ */
+
+/* ---------- Trigger button (navbar) ---------- */
+
+.netwrix-search-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    height: 40px;
+    margin: 0 12px;
+    background: var(--ifm-color-emphasis-100);
+    color: var(--ifm-color-emphasis-700);
+    border: 1px solid var(--ifm-color-emphasis-300);
+    border-radius: 40px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
 }
 
-[data-theme='dark'] {
-  --docsearch-modal-background: #1c1e21;
-  --docsearch-hit-background: rgba(255, 255, 255, 0.05);
-  --docsearch-hit-active-color: rgba(255, 255, 255, 0.1);
+.netwrix-search-trigger:hover {
+    color: var(--ifm-color-primary);
+    border-color: var(--ifm-color-primary);
 }
 
-.DocSearch-Button {
-  margin: 0;
-  transition: all var(--ifm-transition-fast)
-    var(--ifm-transition-timing-default);
+.netwrix-search-trigger:focus-visible {
+    outline: 2px solid var(--ifm-color-primary);
+    outline-offset: 2px;
 }
 
-.DocSearch-Container {
-  z-index: calc(var(--ifm-z-index-fixed) + 1);
+.netwrix-search-trigger__icon {
+    flex-shrink: 0;
+    color: currentColor;
 }
 
-/* Multi-select dropdown styling */
-.DocSearch-MultiSelect {
-  font-family: inherit;
+.netwrix-search-trigger__label {
+    flex: 1;
+    text-align: left;
+    color: var(--ifm-color-emphasis-700);
 }
 
-.DocSearch-MultiSelect-Button {
-  font-family: inherit;
-  white-space: nowrap;
-  transition: all 0.2s ease;
+.netwrix-search-trigger__keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--ifm-color-emphasis-700);
+    font-size: 12px;
+    line-height: 1;
 }
 
-.DocSearch-MultiSelect-Button:hover {
-  border-color: var(--docsearch-primary-color);
+.netwrix-search-trigger__keys kbd {
+    display: inline-block;
+    padding: 2px 4px;
+    background: var(--ifm-background-color);
+    color: var(--ifm-color-emphasis-800);
+    border: 1px solid var(--ifm-color-emphasis-300);
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 600;
 }
 
-.DocSearch-MultiSelect-Button:focus {
-  outline: 2px solid var(--docsearch-primary-color);
-  outline-offset: 2px;
+@media (max-width: 768px) {
+    .netwrix-search-trigger {
+        gap: 0;
+        padding: 0;
+        width: 40px;
+        justify-content: center;
+        border-radius: 50%;
+    }
+    .netwrix-search-trigger__label,
+    .netwrix-search-trigger__keys {
+        display: none;
+    }
 }
 
-.DocSearch-MultiSelect-Dropdown {
-  animation: fadeIn 0.15s ease;
+/* ---------- Modal shell ---------- */
+
+.netwrix-search-modal {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--ifm-z-index-fixed, 200) + 100);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 8vh 16px 16px;
+    color: var(--ifm-font-color-base);
+    font-family: var(--ifm-font-family-base);
 }
 
-.DocSearch-MultiSelect-Dropdown::-webkit-scrollbar {
-  width: 8px;
+.netwrix-search-modal__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
 }
 
-.DocSearch-MultiSelect-Dropdown::-webkit-scrollbar-track {
-  background: transparent;
+.netwrix-search-modal__container {
+    position: relative;
+    width: 100%;
+    max-width: 720px;
+    max-height: calc(100vh - 12vh);
+    background: var(--ifm-background-color);
+    border: 1px solid var(--ifm-color-emphasis-200);
+    border-radius: 12px;
+    box-shadow: 0 24px 64px rgba(15, 23, 42, 0.25);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: netwrix-search-in 0.15s ease;
 }
 
-.DocSearch-MultiSelect-Dropdown::-webkit-scrollbar-thumb {
-  background: var(--docsearch-muted-color);
-  border-radius: 4px;
+@keyframes netwrix-search-in {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
-.DocSearch-MultiSelect-Dropdown::-webkit-scrollbar-thumb:hover {
-  background: var(--docsearch-primary-color);
+@media (prefers-reduced-motion: reduce) {
+    .netwrix-search-modal__container {
+        animation: none;
+    }
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+/* Visually hidden live region for screen readers. */
+.netwrix-search-modal__sr-live {
+    position: absolute;
+    width: 1px; height: 1px;
+    padding: 0; margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ---------- Header (input row) ---------- */
+
+.netwrix-search-modal__header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--ifm-color-emphasis-200);
+}
+
+.netwrix-search-modal__icon {
+    color: var(--ifm-color-emphasis-700);
+    flex-shrink: 0;
+}
+
+.netwrix-search-modal__input {
+    flex: 1;
+    height: 32px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ifm-font-color-base);
+    font: inherit;
+    font-size: 18px;
+    padding: 0;
+}
+
+.netwrix-search-modal__input::placeholder {
+    color: var(--ifm-color-emphasis-600);
+}
+
+.netwrix-search-modal__input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.netwrix-search-modal__close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    background: transparent;
+    color: var(--ifm-color-emphasis-700);
+    border: 1px solid var(--ifm-color-emphasis-300);
+    border-radius: 6px;
+    cursor: pointer;
+    padding: 0;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+.netwrix-search-modal__close:hover {
+    color: var(--ifm-color-primary);
+    border-color: var(--ifm-color-primary);
+}
+
+.netwrix-search-modal__close:focus-visible {
+    color: var(--ifm-color-primary);
+    border-color: var(--ifm-color-primary);
+    outline: 2px solid var(--ifm-color-primary);
+    outline-offset: 2px;
+}
+
+/* ---------- Body (results) ---------- */
+
+.netwrix-search-modal__body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 8px 12px;
+}
+
+.netwrix-search-modal__empty {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--ifm-color-emphasis-700);
+    font-size: 14px;
+}
+
+.netwrix-search-modal__empty--error {
+    color: var(--ifm-color-danger);
+}
+
+.netwrix-search-modal__results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.netwrix-search-hit {
+    border-radius: 8px;
+    transition: background-color 0.12s;
+}
+
+.netwrix-search-hit__link {
+    display: block;
+    padding: 12px 14px;
+    color: inherit;
+    text-decoration: none;
+    border-radius: inherit;
+}
+
+/* Hover is an ambient pointer affordance. The outline is reserved for the
+   keyboard cursor, which is what Enter acts on — styling them identically
+   would paint a hovered row as the Enter target when it isn't. */
+.netwrix-search-hit:hover {
+    background: var(--ifm-color-primary-lightest, var(--ifm-color-emphasis-100));
+}
+
+.netwrix-search-hit--active {
+    background: var(--ifm-color-primary-lightest, var(--ifm-color-emphasis-100));
+    outline: 2px solid var(--ifm-color-primary);
+    outline-offset: -2px;
+}
+
+.netwrix-search-hit__title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ifm-color-primary);
+    margin-bottom: 2px;
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.netwrix-search-hit__url {
+    color: var(--ifm-color-emphasis-700);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    margin-bottom: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.netwrix-search-hit__snippet {
+    color: var(--ifm-color-emphasis-800);
+    font-size: 13px;
+    line-height: 1.45;
+    word-break: break-word;
+}
+
+/* ---------- Highlight marks (shared by modal + /search page) ---------- */
+
+.netwrix-search-hit__title mark,
+.netwrix-search-hit__title b,
+.netwrix-search-hit__snippet mark,
+.netwrix-search-hit__snippet b,
+.nx-search-result__title mark,
+.nx-search-result__title b,
+.nx-search-result__snippet mark,
+.nx-search-result__snippet b {
+    background: #FDF0CC;
+    color: #1a1a1a;
+    font-weight: 600;
+    padding: 0 2px;
+    border-radius: 2px;
+}
+
+[data-theme='dark'] .netwrix-search-hit__title mark,
+[data-theme='dark'] .netwrix-search-hit__title b,
+[data-theme='dark'] .netwrix-search-hit__snippet mark,
+[data-theme='dark'] .netwrix-search-hit__snippet b,
+[data-theme='dark'] .nx-search-result__title mark,
+[data-theme='dark'] .nx-search-result__title b,
+[data-theme='dark'] .nx-search-result__snippet mark,
+[data-theme='dark'] .nx-search-result__snippet b {
+    background: #624800;
+    color: #ffffff;
+}
+
+/* ---------- Footer (see all) ---------- */
+
+.netwrix-search-modal__footer {
+    display: block;
+    width: 100%;
+    padding: 12px 16px;
+    background: var(--ifm-color-emphasis-100);
+    color: var(--ifm-color-primary);
+    border: none;
+    border-top: 1px solid var(--ifm-color-emphasis-200);
+    text-align: center;
+    font: inherit;
+    font-weight: 500;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+
+.netwrix-search-modal__footer:hover {
+    background: var(--ifm-color-emphasis-200);
+}
+
+.netwrix-search-modal__footer:focus-visible {
+    background: var(--ifm-color-emphasis-200);
+    outline: 2px solid var(--ifm-color-primary);
+    outline-offset: -2px;
+}
+
+@media (max-width: 640px) {
+    .netwrix-search-modal {
+        padding: 0;
+        align-items: stretch;
+    }
+    .netwrix-search-modal__container {
+        max-width: 100%;
+        max-height: 100vh;
+        border-radius: 0;
+        border: none;
+    }
+    .netwrix-search-modal__header {
+        padding: 12px 14px;
+    }
+    .netwrix-search-modal__input {
+        font-size: 16px;
+    }
 }
